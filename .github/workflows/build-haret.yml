@@ -12,7 +12,9 @@ jobs:
           sudo dpkg --add-architecture i386
           sudo apt-get update
           sudo apt-get install -y build-essential git make wget bzip2 file \
-            libc6:i386 lib32stdc++6 lib32gcc-s1
+            libc6:i386 lib32stdc++6 lib32gcc-s1 libmpfr1ldbl:i386 || \
+          sudo apt-get install -y build-essential git make wget bzip2 file \
+            libc6:i386 lib32stdc++6 lib32gcc-s1 libmpfr4:i386
 
       - name: Fetch HaRET source
         env:
@@ -26,16 +28,13 @@ jobs:
           sudo mkdir -p /opt/mingw32ce
           wget -q https://downloads.sourceforge.net/project/cegcc/cegcc/0.59.1/mingw32ce-0.59.1.tar.bz2 -O /tmp/mingw32ce.tar.bz2
           sudo tar -xjf /tmp/mingw32ce.tar.bz2 -C /opt/mingw32ce
-          find /opt/mingw32ce -maxdepth 4
 
-      - name: Diagnose sub-process and run Makefile
+      - name: Run Makefile with mingw32ce in PATH
         run: |
+          set -e
           cd src
           BIN_DIR=$(find /opt/mingw32ce -name "arm-mingw32ce-g++" -type f -exec dirname {} \; | head -n 1)
           export PATH="$BIN_DIR:$PATH"
           which arm-mingw32ce-gcc arm-mingw32ce-g++
-          arm-mingw32ce-g++ --version || true
-          echo "=== Verbose test ==="
-          arm-mingw32ce-g++ -v -x c++ -c /dev/null -o /tmp/test.o || true
-          echo "=== Run make ==="
+          arm-mingw32ce-g++ -v -x c++ -c /dev/null -o /tmp/test.o
           make -j"$(nproc)"
