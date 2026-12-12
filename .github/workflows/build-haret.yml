@@ -13,21 +13,24 @@ jobs:
           curl -fSL "https://sourceforge.net/projects/cegcc/files/cegcc/0.59.1/mingw32ce-0.59.1.tar.bz2/download" -o mingw32ce.tar.bz2
           mkdir -p cegcc
           tar -xjf mingw32ce.tar.bz2 -C cegcc
+          find cegcc -maxdepth 4 -type f -name "*g++"
 
-      - name: Clone KevinOConnor/haret & Patch for Plain WinCE
+      - name: Clone KevinOConnor/haret & Inspect Makefile
         run: |
           git clone https://github.com/KevinOConnor/haret.git
           cd haret
-          # 移除對手機外殼 aygshell 的強制連結，避免精簡版 WinCE 6.0 靜默閃退
+          head -n 65 Makefile
           sed -i 's/-laygshell//g' Makefile
 
       - name: Compile haret.exe
         run: |
-          GCC_BIN=$(find $PWD/cegcc -name "arm-mingw32ce-g++" | head -n 1)
-          TOOLCHAIN_DIR=$(dirname $(dirname "$GCC_BIN"))
-          export PATH="$TOOLCHAIN_DIR/bin:$PATH"
+          GPP_PATH=$(find $PWD/cegcc -type f -name "*mingw32ce-g++" | head -n 1)
+          echo "Found compiler: $GPP_PATH"
+          BIN_DIR=$(dirname "$GPP_PATH")
+          PREFIX=$(basename "$GPP_PATH" | sed 's/g++$//')
+          export PATH="$BIN_DIR:$PATH"
           cd haret
-          make BASE="$TOOLCHAIN_DIR" CXX=arm-mingw32ce-g++ CC=arm-mingw32ce-gcc LD=arm-mingw32ce-ld STRIP=arm-mingw32ce-strip OUT=out/
+          make CXX="${PREFIX}g++" CC="${PREFIX}gcc" LD="${PREFIX}ld" STRIP="${PREFIX}strip" DLLTOOL="${PREFIX}dlltool" WINDRES="${PREFIX}windres" OUT=out/
 
       - name: Upload haret.exe Artifact
         uses: actions/upload-artifact@v4
