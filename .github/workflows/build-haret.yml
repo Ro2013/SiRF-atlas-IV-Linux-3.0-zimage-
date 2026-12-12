@@ -7,12 +7,12 @@ jobs:
     steps:
       - name: Install Host Tools & CeGCC (mingw32ce)
         run: |
+          sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y build-essential curl bzip2 python2 git
-          # 下載 CeGCC 0.59.1 mingw32ce 預編譯工具鏈
+          sudo apt-get install -y build-essential curl bzip2 python2 git libc6:i386 lib32stdc++6 lib32z1
           curl -fSL "https://sourceforge.net/projects/cegcc/files/cegcc/0.59.1/mingw32ce-0.59.1.tar.bz2/download" -o mingw32ce.tar.bz2
-          sudo mkdir -p /opt
-          sudo tar -xjf mingw32ce.tar.bz2 -C /opt
+          mkdir -p cegcc
+          tar -xjf mingw32ce.tar.bz2 -C cegcc
 
       - name: Clone KevinOConnor/haret & Patch for Plain WinCE
         run: |
@@ -23,9 +23,11 @@ jobs:
 
       - name: Compile haret.exe
         run: |
-          export PATH="/opt/mingw32ce/bin:$PATH"
+          GCC_BIN=$(find $PWD/cegcc -name "arm-mingw32ce-g++" | head -n 1)
+          TOOLCHAIN_DIR=$(dirname $(dirname "$GCC_BIN"))
+          export PATH="$TOOLCHAIN_DIR/bin:$PATH"
           cd haret
-          make BASE=/opt/mingw32ce CXX=arm-mingw32ce-g++ CC=arm-mingw32ce-gcc LD=arm-mingw32ce-ld STRIP=arm-mingw32ce-strip OUT=out/
+          make BASE="$TOOLCHAIN_DIR" CXX=arm-mingw32ce-g++ CC=arm-mingw32ce-gcc LD=arm-mingw32ce-ld STRIP=arm-mingw32ce-strip OUT=out/
 
       - name: Upload haret.exe Artifact
         uses: actions/upload-artifact@v4
