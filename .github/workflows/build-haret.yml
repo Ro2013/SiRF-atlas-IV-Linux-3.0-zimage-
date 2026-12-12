@@ -17,9 +17,13 @@ jobs:
           apt-cache search mingw32ce || true
 
       - name: Fetch HaRET source
+        env:
+          GIT_TERMINAL_PROMPT: "0"
         run: |
-          git clone --depth 1 https://git.handhelds.org/git/haret.git src || \
-          git clone --depth 1 https://github.com/haRET-project/haret.git src
+          rm -rf src
+          git clone --depth 1 https://github.com/kevinoconnor/haret.git src || \
+          git clone --depth 1 https://github.com/haret-project/haret.git src || \
+          git clone --depth 1 https://repo.or.cz/r/haret.git src
 
       - name: Detect or build mingw32ce toolchain prefix
         id: tc
@@ -36,7 +40,6 @@ jobs:
             exit 0
           fi
 
-          # Fallback: search apt for mingw32ce / cegcc packages if available
           PKG=$(apt-cache pkgnames | grep -E "mingw32ce|cegcc" | grep -E "g\+\+|gcc" | head -n 1 || true)
           if [ -n "$PKG" ]; then
             sudo apt-get install -y "$PKG"
@@ -51,7 +54,7 @@ jobs:
             fi
           fi
 
-          echo "No prebuilt mingw32ce found in apt; building minimal binutils+gcc or checking source layout"
+          echo "No prebuilt mingw32ce found in apt; checking source layout"
           echo "prefix=arm-mingw32ce-" >> "$GITHUB_OUTPUT"
           echo "bindir=" >> "$GITHUB_OUTPUT"
 
