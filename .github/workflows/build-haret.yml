@@ -7,10 +7,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Install basic tools
+      - name: Install basic tools and 32-bit compatibility libs
         run: |
+          sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y build-essential git make wget bzip2 file libc6-i386
+          sudo apt-get install -y build-essential git make wget bzip2 file \
+            libc6:i386 lib32stdc++6 lib32gcc-s1
 
       - name: Fetch HaRET source
         env:
@@ -24,11 +26,15 @@ jobs:
           sudo mkdir -p /opt/mingw32ce
           wget -q https://downloads.sourceforge.net/project/cegcc/cegcc/0.59.1/mingw32ce-0.59.1.tar.bz2 -O /tmp/mingw32ce.tar.bz2
           sudo tar -xjf /tmp/mingw32ce.tar.bz2 -C /opt/mingw32ce --strip-components=1 || sudo tar -xjf /tmp/mingw32ce.tar.bz2 -C /opt/mingw32ce
-          find /opt/mingw32ce -maxdepth 3
+          GPP_BIN=$(find /opt/mingw32ce -name "arm-mingw32ce-g++" -type f | head -n 1 || true)
+          echo "GPP_BIN=$GPP_BIN"
+          [ -n "$GPP_BIN" ] && file "$GPP_BIN" || true
 
       - name: Run Makefile with mingw32ce in PATH
         run: |
           cd src
-          export PATH=$(find /opt/mingw32ce -name "arm-mingw32ce-gcc" -type f -exec dirname {} \; | head -n 1):$PATH
-          which arm-mingw32ce-gcc arm-mingw32ce-g++ || true
+          BIN_DIR=$(find /opt/mingw32ce -name "arm-mingw32ce-g++" -type f -exec dirname {} \; | head -n 1)
+          export PATH="$BIN_DIR:$PATH"
+          which arm-mingw32ce-gcc arm-mingw32ce-g++
+          arm-mingw32ce-g++ --version || true
           make -j"$(nproc)"
