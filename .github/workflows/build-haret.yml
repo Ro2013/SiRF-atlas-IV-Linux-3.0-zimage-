@@ -1,0 +1,34 @@
+name: Build Generic WinCE HaRET (No aygshell)
+on: [workflow_dispatch]
+
+jobs:
+  build-haret:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install Host Tools & CeGCC (mingw32ce)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl bzip2 python2 git
+          # 下載 CeGCC 0.59.1 mingw32ce 預編譯工具鏈
+          curl -fSL "https://sourceforge.net/projects/cegcc/files/cegcc/0.59.1/mingw32ce-0.59.1.tar.bz2/download" -o mingw32ce.tar.bz2
+          sudo mkdir -p /opt
+          sudo tar -xjf mingw32ce.tar.bz2 -C /opt
+
+      - name: Clone KevinOConnor/haret & Patch for Plain WinCE
+        run: |
+          git clone https://github.com/KevinOConnor/haret.git
+          cd haret
+          # 移除對手機外殼 aygshell 的強制連結，避免精簡版 WinCE 6.0 靜默閃退
+          sed -i 's/-laygshell//g' Makefile
+
+      - name: Compile haret.exe
+        run: |
+          export PATH="/opt/mingw32ce/bin:$PATH"
+          cd haret
+          make BASE=/opt/mingw32ce CXX=arm-mingw32ce-g++ CC=arm-mingw32ce-gcc LD=arm-mingw32ce-ld STRIP=arm-mingw32ce-strip OUT=out/
+
+      - name: Upload haret.exe Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: r5800-generic-haret
+          path: haret/out/haret.exe
