@@ -1,0 +1,47 @@
+name: Build R5800 Linux 3.0 zImage (GCC 4.6.3)
+on: [workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Host Tools & 2012 GCC 4.6.3 Toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc build-essential curl xz-utils
+          HOST="https://www.kernel.org"
+          GCC_URL="/pub/tools/crosstool/files/bin/x86_64/4.6.3/x86_64-gcc-4.6.3-nolibc_arm-unknown-linux-gnueabi.tar.xz"
+          curl -fSL "${HOST}${GCC_URL}" -o gcc4.tar.xz
+          mkdir -p gcc4
+          tar -xf gcc4.tar.xz -C gcc4
+
+      - name: Download Linux 3.0 & Apply Changes
+        run: |
+          HOST="https://www.kernel.org"
+          KERN_URL="/pub/linux/kernel/v3.0/linux-3.0.tar.xz"
+          curl -fSL "${HOST}${KERN_URL}" -o linux-3.0.tar.xz
+          tar -xf linux-3.0.tar.xz
+          cd linux-3.0
+          # 修正新版 Perl 相容性
+          sed -i 's/defined(@val)/@val/g' kernel/timeconst.pl
+
+      - name: Configure & Build zImage
+        run: |
+          export ARCH=arm
+          export CROSS_COMPILE=$(find $PWD/gcc4 -name "arm-unknown-linux-gnueabi-gcc" | sed 's/gcc$//')
+          cd linux-3.0
+          if [ -f ../r5800_defconfig ]; then
+            cp ../r5800_defconfig .config
+          else
+            make realview_defconfig
+          fi
+          yes "" | make oldconfig
+          make zImage -j$(nproc)
+
+      - name: Upload zImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: r5800-linux3.0-zImage
+          path: linux-3.0/arch/arm/boot/zImage
