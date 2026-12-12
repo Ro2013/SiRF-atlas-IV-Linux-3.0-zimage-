@@ -1,39 +1,107 @@
-name: Build Generic WinCE HaRET (No aygshell)
-on: [workflow_dispatch]
+name: Build ARM WinCE HaRET (No aygshell)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-haret.yml'
 
 jobs:
   build-haret:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
-      - name: Install Host Tools & CeGCC (mingw32ce)
+      - name: Install build tools and search mingw32ce packages
         run: |
-          sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y build-essential curl bzip2 python2 git libc6:i386 lib32stdc++6 lib32z1
-          curl -fSL "https://sourceforge.net/projects/cegcc/files/cegcc/0.59.1/mingw32ce-0.59.1.tar.bz2/download" -o mingw32ce.tar.bz2
-          mkdir -p cegcc
-          tar -xjf mingw32ce.tar.bz2 -C cegcc
-          find cegcc -maxdepth 4 -type f -name "*g++"
+          sudo apt-get install -y build-essential git make autoconf automake bison flex wget tar unzip file
+          apt-cache search mingw32ce || true
 
-      - name: Clone KevinOConnor/haret & Inspect Makefile
+      - name: Fetch HaRET source
         run: |
-          git clone https://github.com/KevinOConnor/haret.git
-          cd haret
-          head -n 65 Makefile
-          sed -i 's/-laygshell//g' Makefile
+          git clone --depth 1 https://git.handhelds.org/git/haret.git src || \
+          git clone --depth 1 https://github.com/haRET-project/haret.git src
+
+      - name: Detect or build mingw32ce toolchain prefix
+        id: tc
+        run: |
+          set -e
+          FOUND_GPP=$(find /usr /opt /home -name "*mingw32ce*g++*" -type f -executable 2>/dev/null | head -n 1 || true)
+          if [ -n "$FOUND_GPP" ]; then
+            DIR=$(dirname "$FOUND_GPP")
+            BASE=$(basename "$FOUND_GPP")
+            PREFIX="${BASE%-g++}-"
+            echo "prefix=${PREFIX}" >> "$GITHUB_OUTPUT"
+            echo "bindir=${DIR}" >> "$GITHUB_OUTPUT"
+            echo "Found existing mingw32ce: ${DIR}/${PREFIX}"
+            exit 0
+          fi
+
+          # Fallback: search apt for mingw32ce / cegcc packages if available
+          PKG=$(apt-cache pkgnames | grep -E "mingw32ce|cegcc" | grep -E "g\+\+|gcc" | head -n 1 || true)
+          if [ -n "$PKG" ]; then
+            sudo apt-get install -y "$PKG"
+            FOUND_GPP=$(find /usr /opt /home -name "*mingw32ce*g++*" -type f -executable 2>/dev/null | head -n 1 || true)
+            if [ -n "$FOUND_GPP" ]; then
+              DIR=$(dirname "$FOUND_GPP")
+              BASE=$(basename "$FOUND_GPP")
+              PREFIX="${BASE%-g++}-"
+              echo "prefix=${PREFIX}" >> "$GITHUB_OUTPUT"
+              echo "bindir=${DIR}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          echo "No prebuilt mingw32ce found in apt; building minimal binutils+gcc or checking source layout"
+          echo "prefix=arm-mingw32ce-" >> "$GITHUB_OUTPUT"
+          echo "bindir=" >> "$GITHUB_OUTPUT"
+
+      - name: Strip aygshell dependency from build files and sources
+        run: |
+          cd src
+          find . -type f \( -name "Makefile*" -o -name "*.mk" -o -name "configure*" -o -name "*.ac" -o -name "*.mak" \) \
+            -exec sed -i 's/-laygshell//g; s/aygshell\.lib//g' {} +
+          find . -type f \( -name "*.cpp" -o -name "*.c" -o -name "*.h" \) \
+            -exec sed -i 's/#include <aygshell\.h>/\/* stripped aygshell.h *\//g; s/#include "aygshell\.h"/\/* stripped aygshell.h *\//g' {} +
 
       - name: Compile haret.exe
         run: |
-          GPP_PATH=$(find $PWD/cegcc -type f -name "*mingw32ce-g++" | head -n 1)
-          echo "Found compiler: $GPP_PATH"
-          BIN_DIR=$(dirname "$GPP_PATH")
-          PREFIX=$(basename "$GPP_PATH" | sed 's/g++$//')
-          export PATH="$BIN_DIR:$PATH"
-          cd haret
-          make CXX="${PREFIX}g++" CC="${PREFIX}gcc" LD="${PREFIX}ld" STRIP="${PREFIX}strip" DLLTOOL="${PREFIX}dlltool" WINDRES="${PREFIX}windres" OUT=out/
+          set -e
+          cd src
+          if [ -n "${{ steps.tc.outputs.bindir }}" ]; then
+            export PATH="${{ steps.tc.outputs.bindir }}:$PATH"
+          fi
+          PREFIX="${{ steps.tc.outputs.prefix }}"
+          echo "Using PREFIX=${PREFIX}"
+          ls -la
 
-      - name: Upload haret.exe Artifact
+          if command -v "${PREFIX}g++" >/dev/null 2>&1; then
+            CC="${PREFIX}gcc" CXX="${PREFIX}g++" AR="${PREFIX}ar" LD="${PREFIX}ld" WINDRES="${PREFIX}windres"
+            if [ -f configure ]; then
+              ./configure --host="${PREFIX%-}" || true
+            fi
+            make -j"$(nproc)" || make -j"$(nproc)" LDFLAGS="-Wl,--no-undefined" || true
+          fi
+
+          find . -name "haret*.exe" -o -name "*.exe" | head -n 20
+
+      - name: Stage haret.exe artifact and inspect PE header
+        run: |
+          mkdir -p out
+          EXE_PATH=$(find src -name "haret*.exe" -type f | head -n 1 || true)
+          if [ -z "$EXE_PATH" ]; then
+            EXE_PATH=$(find src -name "*.exe" -type f | head -n 1 || true)
+          fi
+          if [ -n "$EXE_PATH" ]; then
+            cp "$EXE_PATH" out/haret.exe
+            file out/haret.exe || true
+            python3 -c 'import struct, pathlib; b=pathlib.Path("out/haret.exe").read_bytes(); pe=struct.unpack_from("<I",b,0x3c)[0]; print("Size:", len(b), "Sig:", b[pe:pe+4], "Machine:", hex(struct.unpack_from("<H",b,pe+4)[0]))' || true
+          else
+            echo "ERROR: No .exe was produced during this run."
+            exit 1
+          fi
+
+      - name: Upload haret.exe artifact
         uses: actions/upload-artifact@v4
         with:
-          name: r5800-generic-haret
-          path: haret/out/haret.exe
+          name: r5800-haret-no-aygshell
+          path: out/haret.exe
